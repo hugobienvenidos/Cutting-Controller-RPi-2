@@ -1,4 +1,4 @@
-"""Two-page overview: Operation for 20 seconds, Maintenance for 10 seconds.
+"""Two-page overview: tap anywhere to switch Operation / Maintenance.
 
 Run with python main.py --dashboard cycle. Space saves the visible page.
 """
@@ -15,19 +15,7 @@ from dashboard import (
 )
 from dashboard2 import _side, _number, _summary, _trend
 
-STATS_SECONDS = 20.0
-SYSTEM_SECONDS = 10.0
-
-
-def page_at(elapsed):
-    """Monotonic elapsed time, measured from the start of this display session."""
-    phase = max(0.0, elapsed) % (STATS_SECONDS + SYSTEM_SECONDS)
-    if phase < STATS_SECONDS:
-        return 'statistics', STATS_SECONDS - phase
-    return 'system', STATS_SECONDS + SYSTEM_SECONDS - phase
-
-
-def _header(screen, snapshot, page, remaining):
+def _header(screen, snapshot, page):
     _text(screen, 'OPERATION' if page == 'statistics' else 'MAINTENANCE', (20, 13), 25, TEXT, True)
     _text(screen, 'CUTTING / GUTTING', (21, 46), 15, MUTED)
     _text(screen, time.strftime('%H:%M:%S'), (605, 8), 34, TEXT, True, 'midtop')
@@ -35,9 +23,9 @@ def _header(screen, snapshot, page, remaining):
     pause, delay = _next_break(snapshot.get('rpi', {}).get('breaks', []))
     _break_widget(screen, pygame.Rect(827, 10, 252, 58), pause, delay)
     _weather_widget(screen, pygame.Rect(1091, 10, 173, 58), snapshot.get('weather', {}))
-    _text(screen, 'OPERATION  20 s', (20, 699), 14, BLUE if page == 'statistics' else MUTED, page == 'statistics', 'midleft')
-    _text(screen, 'MAINTENANCE  10 s', (190, 699), 14, BLUE if page == 'system' else MUTED, page == 'system', 'midleft')
-    _text(screen, f"Next page in {math.ceil(remaining)} s", (1260, 699), 14, MUTED, anchor='midright')
+    _text(screen, 'OPERATION', (20, 699), 14, BLUE if page == 'statistics' else MUTED, page == 'statistics', 'midleft')
+    _text(screen, 'MAINTENANCE', (190, 699), 14, BLUE if page == 'system' else MUTED, page == 'system', 'midleft')
+    _text(screen, 'Touch anywhere to switch screen', (1260, 699), 14, MUTED, anchor='midright')
 
 
 def _machine_people(snapshot, side):
@@ -241,7 +229,7 @@ def _system(screen, snapshot, config, devices, left, right):
             _text(screen, f"{seconds} s", (cx, 646), 26, TEXT, True, 'center', max_width=135)
 
 
-def draw_dashboard(screen, snapshot, config, devices, rate_left, rate_right, elapsed=0):
+def draw_dashboard(screen, snapshot, config, devices, rate_left, rate_right, page='statistics'):
     screen.fill(BG)
     # Update both meters on every frame, including during the system page.
     left = _side(snapshot, 'left', rate_left)
@@ -258,8 +246,7 @@ def draw_dashboard(screen, snapshot, config, devices, rate_left, rate_right, ela
         item['productivity_alarm'] = alarm
         # One blink per second, red for half a second then hidden.
         item['productivity_visible'] = not alarm or int(now * 2) % 2 == 0
-    page, remaining = page_at(elapsed)
-    _header(screen, snapshot, page, remaining)
+    _header(screen, snapshot, page)
     if page == 'statistics':
         _statistics(screen, snapshot, config, devices, left, right)
     else:
@@ -288,13 +275,23 @@ def run_dashboard(config, devices, state, stop_event, screenshot_event=None):
     screenshot_notice = ""
     screenshot_notice_until = 0.0
     terminal_keys = TerminalSpaceReader()
-    page_started_at = time.monotonic()
+    page = 'statistics'
+    last_page_touch = float('-inf')
 
     try:
         while not stop_event.is_set():
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     stop_event.set()
+                elif (event.type == pygame.FINGERDOWN or
+                      (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
+                       and not getattr(event, 'touch', False))):
+                    # SDL may also emit a synthetic mouse event for a finger touch.
+                    # Ignore that duplicate and debounce simultaneous fingers.
+                    now = time.monotonic()
+                    if now - last_page_touch >= 0.25:
+                        page = 'system' if page == 'statistics' else 'statistics'
+                        last_page_touch = now
                 elif event.type == pygame.KEYDOWN:
                     if event.key in (pygame.K_ESCAPE, pygame.K_q):
                         stop_event.set()
@@ -309,7 +306,7 @@ def run_dashboard(config, devices, state, stop_event, screenshot_event=None):
 
             w, h = screen.get_size()
             draw_dashboard(screen, state.snapshot(), config, devices, rate_left, rate_right,
-                           time.monotonic() - page_started_at)
+                           page=page)
             margin = 16
 
             if screenshot_requested:

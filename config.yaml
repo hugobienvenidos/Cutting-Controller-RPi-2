@@ -57,13 +57,13 @@ gpio:
   # One count per debounced press, no repeat while held; counters start at zero.
   # No internal pull: the CP-IO22 provides the input conditioning.
   inputs:
-    people_left_plus:   {enabled: true, pin: 4, pull_up: null, active_low: false, people_side: left, people_delta: 1, debounce_s: 0.1}
-    people_left_minus:  {enabled: true, pin: 6, pull_up: null, active_low: false, people_side: left, people_delta: -1, debounce_s: 0.1}
-    people_right_plus:  {enabled: true, pin: 8, pull_up: null, active_low: false, people_side: right, people_delta: 1, debounce_s: 0.1}
-    people_right_minus: {enabled: true, pin: 9, pull_up: null, active_low: false, people_side: right, people_delta: -1, debounce_s: 0.1}
+    people_left_plus:   {enabled: true, pin: 6, pull_up: null, active_low: false, people_side: left, people_delta: 1, debounce_s: 0.1}
+    people_left_minus:  {enabled: true, pin: 7, pull_up: null, active_low: false, people_side: left, people_delta: -1, debounce_s: 0.1}
+    people_right_plus:  {enabled: true, pin: 12, pull_up: null, active_low: false, people_side: right, people_delta: 1, debounce_s: 0.1}
+    people_right_minus: {enabled: true, pin: 13, pull_up: null, active_low: false, people_side: right, people_delta: -1, debounce_s: 0.1}
     # Reserved real input pins; keep disabled until motor feedback is wired.
-    cutting_motors_on:   {enabled: false, pin: 12, pull_up: null, active_low: false}
-    cutting_motors_trip: {enabled: false, pin: 13, pull_up: null, active_low: false}
+    cutting_motors_on:   {enabled: false, pin: 10, pull_up: null, active_low: false}
+    cutting_motors_trip: {enabled: false, pin: 11, pull_up: null, active_low: false}
     # BCM16 remains spare. BCM17/18/19/20 are the CIP outputs.
   # CIP durations in SECONDS (s): 2 s ON, 10 s OFF. Decimals allowed.
   cip:

@@ -496,7 +496,7 @@ Run **one** of these commands:
 | `2` | System overview with mirrored left/right production panels | `python3 main.py --config config.yaml --dashboard 2` |
 | `old` | Previous dashboard layout | `python3 main.py --config config.yaml --dashboard old` |
 | `light` | Minimal production dashboard with a dark theme | `python3 main.py --config config.yaml --dashboard light` |
-| `cycle` | Automatically alternates statistics (20 seconds) and system overview (10 seconds) | `python3 main.py --config config.yaml --dashboard cycle` |
+| `cycle` | Operation / Maintenance: touch anywhere to switch screens (no automatic rotation) | `python3 main.py --config config.yaml --dashboard cycle` |
 
 For a windowed display in a graphical session, append `--windowed`:
 
@@ -518,7 +518,7 @@ To choose which dashboard starts automatically, edit the `ExecStart` command in 
 sudo nano /etc/systemd/system/dashboard.service
 ```
 
-For example, append `--dashboard cycle` to the existing `ExecStart` line to start the rotating dashboard. If a `--dashboard` option is already present, replace its value. Save the file, then run the `daemon-reload` and restart commands below. The service must also be enabled to start at boot:
+For example, append `--dashboard cycle` to the existing `ExecStart` line to start the touch-controlled dashboard. If a `--dashboard` option is already present, replace its value. Save the file, then run the `daemon-reload` and restart commands below. The service must also be enabled to start at boot:
 
 ```bash
 sudo systemctl enable dashboard.service
@@ -931,3 +931,9 @@ absence of alarms. `running` and `fault_code` remain null until identified.
 An unsuccessful poll sets `connected` false; the Ecava card hides its old values.
 Registers beyond 3 are not polled. No hardware validation has been performed
 by the automated tests; decoding is checked against the supplied captures.
+
+
+The `cycle` layout starts on **Operation** and stays on the selected screen.
+Tap anywhere to switch to **Maintenance**, then tap again to return. A left mouse
+click works too. There is no timed rotation; production monitoring continues on
+both pages. Touch-generated mouse duplicates are ignored, with a 250 ms debounce.
