@@ -346,7 +346,7 @@ def _cutting_status(screen, rect, gpio, gpio_error=""):
         _text(screen, "GPIO OFFLINE", (rect.right - 20, rect.centery),
               13, AMBER, True, "midright")
     else:
-        _text(screen, "CP-IO22", (rect.right - 20, rect.centery),
+        _text(screen, "FIELD I/O", (rect.right - 20, rect.centery),
               12, MUTED, True, "midright")
 
 
@@ -646,7 +646,7 @@ def run_dashboard(config, devices, state, stop_event, screenshot_event=None):
                 gpio_state,
                 snapshot.get("rpi", {}).get("gpio_error", ""),
             )
-            _text(screen, "CIP — RASPBERRY PI OUTPUTS / CP-IO22", (margin, cip_title_y),
+            _text(screen, "CIP — FIELD OUTPUTS", (margin, cip_title_y),
                   13, MUTED, True)
             cip_w = (w - 2 * margin - 3 * gap) // 4
             cip_data = snapshot.get("rpi", {}).get("cip", {})

@@ -28,12 +28,16 @@ class ModbusManager(threading.Thread):
         self.stop_event = stop_event
         self.write_queue: queue.Queue[dict] = queue.Queue(maxsize=100)
         self.ack_callback = lambda payload: None
+        self.wellpro = None
+        self._next_request_at = 0.0
+        baud = int(self.cfg.get("modbus_baud", 9600))
+        self._rtu_gap = 0.00175 if baud > 19200 else 38.5 / baud
         self._online = {name: False for name in devices}
         self._holding_next = {name: 0.0 for name in devices}
         self._holding_error = {name: "" for name in devices}
         self.client = ModbusSerialClient(
             port=self.cfg["modbus_port"],
-            baudrate=int(self.cfg.get("modbus_baud", 9600)),
+            baudrate=baud,
             bytesize=8,
             parity=str(self.cfg.get("modbus_parity", "N")),
             stopbits=int(self.cfg.get("modbus_stopbits", 1)),
@@ -41,13 +45,30 @@ class ModbusManager(threading.Thread):
             retries=0,
         )
 
-    @staticmethod
-    def _call(method, slave, **kwargs):
+    def _call(self, method, slave, **kwargs):
         """Compatibilité pymodbus utilisant device_id ou slave."""
+        gap = self._next_request_at - time.monotonic()
+        if gap > 0:
+            time.sleep(gap)
         try:
-            return method(device_id=slave, **kwargs)
-        except TypeError:
-            return method(slave=slave, **kwargs)
+            try:
+                return method(device_id=slave, **kwargs)
+            except TypeError:
+                return method(slave=slave, **kwargs)
+        finally:
+            self._next_request_at = time.monotonic() + self._rtu_gap
+
+    def request_wellpro(self, method, slave, **kwargs):
+        if not self._ensure_connection():
+            raise ConnectionError("port série indisponible")
+        response = self._call(getattr(self.client, method), slave, **kwargs)
+        if response.isError():
+            raise IOError(str(response))
+        return response
+
+    def _service_wellpro(self):
+        if self.wellpro and not self.stop_event.is_set():
+            self.wellpro.service()
 
     def _ensure_connection(self):
         try:
@@ -367,10 +388,12 @@ class ModbusManager(threading.Thread):
 
                 # Les commandes MQTT sont prioritaires mais restent dans ce
                 # thread : aucun autre thread ne touche au port série.
-                while True:
+                self._service_wellpro()
+                while not self.stop_event.is_set():
                     try:
                         self._process_write(self.write_queue.get_nowait())
                         self.stop_event.wait(silence)
+                        self._service_wellpro()
                     except queue.Empty:
                         break
 
@@ -378,9 +401,22 @@ class ModbusManager(threading.Thread):
                     if self.stop_event.is_set():
                         break
                     self._poll_device(name, device)
+                    self._service_wellpro()
                     self.stop_event.wait(silence)
 
                 elapsed = time.monotonic() - started
-                self.stop_event.wait(max(0.05, period - elapsed))
+                idle_until = time.monotonic() + max(0.05, period - elapsed)
+                while not self.stop_event.is_set():
+                    remaining = idle_until - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    self.stop_event.wait(min(0.02, remaining) if self.wellpro else remaining)
+                    self._service_wellpro()
         finally:
-            self.client.close()
+            try:
+                if self.wellpro:
+                    self.wellpro.all_off()
+            except Exception as error:
+                print(f"[WELLPRO] arrêt des sorties non confirmé: {error}", flush=True)
+            finally:
+                self.client.close()

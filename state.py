@@ -87,12 +87,16 @@ class StateStore:
             device["parameter_error"] = error
             self._data["timestamp"] = time.time()
 
-    def set_gpio_error(self, error: str):
+    def set_gpio_error(self, error: str, *, clear_io=False):
         with self._lock:
-            self._data["rpi"]["gpio_error"] = error
-            if "people_gpio" in self._data["rpi"]:
-                self._data["rpi"]["people_gpio"] = {"left": None, "right": None}
-                self._data["rpi"]["people_gpio_total"] = None
+            rpi = self._data["rpi"]
+            rpi["gpio_error"] = error
+            if clear_io:
+                rpi["gpio"] = {}
+                rpi["cip"] = {}
+            if clear_io or "people_gpio" in rpi:
+                rpi["people_gpio"] = {"left": None, "right": None}
+                rpi["people_gpio_total"] = None
             self._data["timestamp"] = time.time()
 
     def set_mqtt_connected(self, connected: bool):

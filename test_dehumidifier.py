@@ -29,7 +29,7 @@ class DehumidifierTests(unittest.TestCase):
 
     def test_observed_captures_and_read_only_map(self):
         self.assertTrue(self.device["enabled"])
-        self.assertEqual(self.device["slave"], 1)
+        self.assertEqual(self.device["slave"], 2)
         self.assertEqual(self.device["holding_registers"], {})
         self.assertEqual(self.device["coils"], {})
         for packed, temperature, humidity in ((7228, 28, 60), (7482, 29, 58), (7736, 30, 56)):
@@ -47,11 +47,15 @@ class DehumidifierTests(unittest.TestCase):
             self.assertEqual(values["alert_level"], "unknown")
             json.dumps(self.state.snapshot(), allow_nan=False)
         for call in self.client.read_holding_registers.call_args_list:
-            self.assertEqual(call.kwargs, dict(device_id=1, address=0, count=4))
+            self.assertEqual(call.kwargs, dict(device_id=2, address=0, count=4))
         self.client.read_input_registers.assert_not_called()
         self.client.read_coils.assert_not_called()
         self.client.write_register.assert_not_called()
         self.client.write_coil.assert_not_called()
+
+    def test_new_address_and_baud_word(self):
+        values = self.poll([21062, 0x0202, 0, 7736])["values"]
+        self.assertEqual((values["reported_slave"], values["baudrate"]), (2, 9600))
 
     def test_nonzero_diagnostic_is_unconfirmed_warning(self):
         values = self.poll([21062, 258, 0x1234, 7736])["values"]

@@ -181,7 +181,7 @@ class MQTTManager(threading.Thread):
                 _, name, parameter = parts
                 target = f"cip/{name}"
                 if self.gpio is None:
-                    raise RuntimeError("GPIO CP-IO22 désactivé")
+                    raise RuntimeError("Commande CIP indisponible")
                 accepted = self.gpio.enqueue_cip(name, {parameter: value})
                 self.client.publish(
                     f"{self.base}/ack/cip/{name}/{parameter}",
@@ -244,7 +244,7 @@ class MQTTManager(threading.Thread):
             request_ids = []
             if target == "cip":
                 if self.gpio is None:
-                    raise RuntimeError("GPIO CP-IO22 désactivé")
+                    raise RuntimeError("Commande CIP indisponible")
                 accepted = self.gpio.enqueue_cip(device_name, parameters)
             elif target == "modbus":
                 if device_name not in self.devices:
@@ -341,7 +341,7 @@ class MQTTManager(threading.Thread):
         topic = f"{self.base}/cip/{name}/ack"
         try:
             if self.gpio is None:
-                raise RuntimeError("GPIO CP-IO22 désactivé")
+                raise RuntimeError("Commande CIP indisponible")
             data = json.loads(message.payload.decode("utf-8"))
             accepted = self.gpio.enqueue_cip(name, data)
             payload = {"cip": name, "status": "accepted", **accepted}

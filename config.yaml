@@ -51,26 +51,25 @@ schedule:
   
 gpio:
   enabled: true
+  backend: wellpro
+  slave: 1
   disable_waveshare_cip_on_start: true
-  # CP-IO22 inputs: BCM4..13, BCM16. Outputs: BCM17..27.
-  # Momentary people-count buttons; HIGH means pressed.
-  # One count per debounced press, no repeat while held; counters start at zero.
-  # No internal pull: the CP-IO22 provides the input conditioning.
+  # pin = offset Modbus à partir de zéro (0 = DI_01 ou DO_01 selon la section).
+  # Une impulsion débouncée par appui, sans répétition si le bouton est maintenu.
   inputs:
-    people_left_plus:   {enabled: true, pin: 6, pull_up: null, active_low: false, people_side: left, people_delta: 1, debounce_s: 0.1}
-    people_left_minus:  {enabled: true, pin: 7, pull_up: null, active_low: false, people_side: left, people_delta: -1, debounce_s: 0.1}
-    people_right_plus:  {enabled: true, pin: 12, pull_up: null, active_low: false, people_side: right, people_delta: 1, debounce_s: 0.1}
-    people_right_minus: {enabled: true, pin: 13, pull_up: null, active_low: false, people_side: right, people_delta: -1, debounce_s: 0.1}
-    # Reserved real input pins; keep disabled until motor feedback is wired.
-    cutting_motors_on:   {enabled: false, pin: 10, pull_up: null, active_low: false}
-    cutting_motors_trip: {enabled: false, pin: 11, pull_up: null, active_low: false}
-    # BCM16 remains spare. BCM17/18/19/20 are the CIP outputs.
+    people_left_plus:   {enabled: true, pin: 0, active_low: false, people_side: left, people_delta: 1, debounce_s: 0.1}
+    people_left_minus:  {enabled: true, pin: 1, active_low: false, people_side: left, people_delta: -1, debounce_s: 0.1}
+    people_right_plus:  {enabled: true, pin: 2, active_low: false, people_side: right, people_delta: 1, debounce_s: 0.1}
+    people_right_minus: {enabled: true, pin: 3, active_low: false, people_side: right, people_delta: -1, debounce_s: 0.1}
+    # Réservées jusqu'au câblage des retours moteur.
+    cutting_motors_on:   {enabled: false, pin: 4, active_low: false}
+    cutting_motors_trip: {enabled: false, pin: 5, active_low: false}
   # CIP durations in SECONDS (s): 2 s ON, 10 s OFF. Decimals allowed.
   cip:
-    gutting_left:  {pin: 17, active_high: true, enable: true, on_s: 2, off_s: 10}
-    cutting:       {pin: 18, active_high: true, enable: true, on_s: 2, off_s: 10}
-    gutting_right: {pin: 19, active_high: true, enable: true, on_s: 2, off_s: 10}
-    water_intake:  {pin: 20, active_high: true, enable: true, on_s: 2, off_s: 10}
+    gutting_left:  {pin: 0, active_high: true, enable: true, on_s: 2, off_s: 10}
+    cutting:       {pin: 1, active_high: true, enable: true, on_s: 2, off_s: 10}
+    gutting_right: {pin: 2, active_high: true, enable: true, on_s: 2, off_s: 10}
+    water_intake:  {pin: 3, active_high: true, enable: true, on_s: 2, off_s: 10}
 
 # Profils de lecture uniquement : aucun slave supplémentaire créé.
 # Adresses logiques utilisées directement dans pymodbus, sans soustraire 1.
@@ -108,8 +107,8 @@ devices:
     label: HSCS-380 (15 W)
     model: HSCS-380-15W
     type: dehumidifier
-    # Observed on COM14: slave 1, FC03, 9600 8N1. RPi uses the shared bus above.
-    slave: 1
+    # Régler l'adresse de l'appareil à 2 avant de partager le bus avec le WELLPRO.
+    slave: 2
     # Only 0..3 are used; do not read speculative registers beyond this block.
     telemetry_holding_blocks:
       - {address: 0, count: 4}

@@ -198,7 +198,7 @@ def _system(screen, snapshot, config, devices, left, right):
         _text(screen, 'RPM', (x + 204, 422), 14, MUTED, anchor='center')
     _panel(screen, pygame.Rect(436, 238, 408, 196))
     _text(screen, 'CUTTING MACHINE', (456, 251), 23, TEXT, True)
-    _text(screen, 'CP-IO22 / GPIO', (456, 291), 16, MUTED)
+    _text(screen, 'FIELD I/O', (456, 291), 16, MUTED)
     _status_light(screen, (464, 332), 'MOTORS', bool(gpio.get('cutting_motors_on')), gpio_ready, bool(gpio.get('cutting_motors_trip')))
     safety = 'TRIP ACTIVE' if gpio.get('cutting_motors_trip') else ('TRIP OK' if gpio_ready else 'TRIP --')
     _text(screen, safety, (640, 376), 27, RED if gpio.get('cutting_motors_trip') else GREEN if gpio_ready else AMBER, True, 'center')

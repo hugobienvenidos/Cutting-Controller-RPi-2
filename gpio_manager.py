@@ -193,7 +193,7 @@ class GPIOManager(threading.Thread):
                 cfg = self.input_cfg[name]
                 side = cfg["people_side"]
                 result = "ignored (inputs unavailable)" if people[side] is None else "accepted"
-                print(f"[PEOPLE] GPIO{cfg['pin']} {name} -> {side.upper()} "
+                print(f"[PEOPLE] {name} -> {side.upper()} "
                       f"{int(cfg['people_delta']):+d} {result}; "
                       f"left={people['left']} right={people['right']}", flush=True)
         cip = {

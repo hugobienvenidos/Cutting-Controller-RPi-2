@@ -13,6 +13,7 @@ from modbus_manager import ModbusManager
 from mqtt_manager import MQTTManager
 from state import StateStore
 from weather_manager import WeatherManager
+from wellpro_manager import WellproManager
 
 
 def main():
@@ -53,14 +54,19 @@ def main():
         settings_path,
     )
     modbus = ModbusManager(cfg["machine"], cfg["devices"], state, stop_event)
+    io_cfg = cfg.get("gpio", {})
     gpio = None
-    if cfg.get("gpio", {}).get("enabled") is True:
-        gpio = GPIOManager(cfg["gpio"], state, stop_event)
+    if io_cfg.get("enabled") is True:
+        if io_cfg.get("backend") == "wellpro":
+            modbus.wellpro = WellproManager(io_cfg, state, stop_event, modbus.request_wellpro)
+        else:
+            gpio = GPIOManager(io_cfg, state, stop_event)
     mqtt_thread = None
     weather_thread = None
 
     if cfg["mqtt"].get("enabled", True) and not args.no_mqtt:
-        mqtt_thread = MQTTManager(cfg["mqtt"], cfg["devices"], state, modbus, gpio, stop_event)
+        mqtt_thread = MQTTManager(cfg["mqtt"], cfg["devices"], state, modbus,
+                                  modbus.wellpro or gpio, stop_event)
     if cfg.get("weather", {}).get("enabled", False):
         weather_thread = WeatherManager(cfg["weather"], state, stop_event)
     def modbus_ack(payload):
@@ -77,13 +83,12 @@ def main():
     signal.signal(signal.SIGINT, shutdown)
     if hasattr(signal, "SIGUSR1"):
         signal.signal(signal.SIGUSR1, lambda *_: screenshot_event.set())
-    modbus.start()
-    # Les solénoïdes CIP sont maintenant pilotés par le CP-IO22. On conserve
-    # les fonctions Waveshare dans le firmware, mais on les force à OFF au boot.
-    if cfg.get("gpio", {}).get("disable_waveshare_cip_on_start", True):
+    # Les cycles CIP sont pilotés par le superviseur. Désactiver ceux des Waveshare.
+    if io_cfg.get("disable_waveshare_cip_on_start", True):
         for name, device in cfg["devices"].items():
             if "cip_enable" in device.get("coils", {}):
                 modbus.enqueue_write({"device": name, "parameter": "cip_enable", "value": 0})
+    modbus.start()
     if gpio:
         gpio.start()
     if mqtt_thread:

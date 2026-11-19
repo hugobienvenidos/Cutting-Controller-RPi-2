@@ -5,7 +5,6 @@ import threading
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
-import yaml
 import gpio_manager
 from gpio_manager import GPIOManager
 from state import StateStore
@@ -15,8 +14,19 @@ from dashboard import _people_count
 
 class PresenceTests(unittest.TestCase):
     def setUp(self):
-        with open("config.yaml", encoding="utf-8") as stream:
-            self.cfg = yaml.safe_load(stream)["gpio"]
+        # These tests exercise the legacy local GPIO adapter.
+        self.cfg = {
+            "inputs": {
+                f"people_{side}_{action}": {
+                    "pin": pin, "pull_up": None, "active_low": False,
+                    "people_side": side, "people_delta": delta, "debounce_s": 0.1,
+                }
+                for side, action, pin, delta in (
+                    ("left", "plus", 6, 1), ("left", "minus", 7, -1),
+                    ("right", "plus", 12, 1), ("right", "minus", 13, -1),
+                )
+            },
+        }
         self.state = StateStore([])
         self.manager = GPIOManager(self.cfg, self.state, threading.Event())
         self.names = [n for n, c in self.cfg["inputs"].items() if c.get("people_side")]
@@ -39,9 +49,8 @@ class PresenceTests(unittest.TestCase):
         self.sample(name, False)
 
     def test_pinout(self):
-        self.assertEqual([self.cfg["inputs"][n]["pin"] for n in self.names], [4, 6, 8, 9])
+        self.assertEqual([self.cfg["inputs"][n]["pin"] for n in self.names], [6, 7, 12, 13])
         self.assertEqual([self.cfg["inputs"][n]["people_delta"] for n in self.names], [1, -1, 1, -1])
-        self.assertEqual({c["pin"] for c in self.cfg["cip"].values()}, {17, 18, 19, 20})
 
     def test_independent_counters_total_and_zero_floor(self):
         self.sample()
@@ -64,15 +73,15 @@ class PresenceTests(unittest.TestCase):
             return devices[pin]
         with patch.object(gpio_manager, "DigitalInputDevice", side_effect=open_input), patch.object(gpio_manager, "DigitalOutputDevice"):
             self.manager._setup()
-        self.assertEqual(set(devices), {4, 6, 8, 9})
+        self.assertEqual(set(devices), {6, 7, 12, 13})
         self.sample()
         def press_pin(pin):
             devices[pin].value = True
             self.sample()
             devices[pin].value = False
             self.sample()
-        for pin, expected in ((4, (1, 0)), (8, (1, 1)), (8, (1, 2)),
-                              (9, (1, 1)), (6, (0, 1)), (9, (0, 0)), (9, (0, 0))):
+        for pin, expected in ((6, (1, 0)), (12, (1, 1)), (12, (1, 2)),
+                              (13, (1, 1)), (7, (0, 1)), (13, (0, 0)), (13, (0, 0))):
             press_pin(pin)
             self.assertEqual((self.count("left"), self.count("right")), expected)
 

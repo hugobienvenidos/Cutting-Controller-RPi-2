@@ -6,7 +6,30 @@ from pathlib import Path
 
 from config_loader import load_config
 from gpio_manager import GPIOManager, DigitalInputDevice
+from modbus_manager import ModbusManager
 from state import StateStore
+from wellpro_manager import WellproManager
+
+
+def monitor_wellpro(machine, config, duration):
+    stop = threading.Event()
+    state = StateStore([])
+    bus = ModbusManager(machine, {}, state, stop)
+    io = WellproManager({**config, "cip": {}}, state, stop, bus.request_wellpro)
+    previous = {}
+    started = time.monotonic()
+    try:
+        while not duration or time.monotonic() - started < duration:
+            io._read_inputs()
+            for name, entry in io.inputs.items():
+                if previous.get(name) != entry.value:
+                    pin = io.input_cfg[name]["pin"] + 1
+                    print(f"DI_{pin:02d} {name}: active={int(entry.value)}", flush=True)
+                    previous[name] = entry.value
+            io._publish_state()
+            time.sleep(0.05)
+    finally:
+        bus.client.close()
 
 
 def monitor(config, duration=0, input_factory=None):
@@ -52,11 +75,16 @@ def main():
         parser.error("duration must be non-negative")
     print(f"[CONFIG] {Path(args.config).resolve()}", flush=True)
     try:
-        monitor(load_config(args.config).get("gpio", {}), args.duration)
+        cfg = load_config(args.config)
+        io = cfg.get("gpio", {})
+        if io.get("backend") == "wellpro":
+            monitor_wellpro(cfg["machine"], io, args.duration)
+        else:
+            monitor(io, args.duration)
     except KeyboardInterrupt:
         print("Input monitor stopped.")
     except Exception as error:
-        raise SystemExit(f"Input monitor failed: {error}. If the GPIO is busy, use the running "
+        raise SystemExit(f"Input monitor failed: {error}. If the interface is busy, use the running "
                          "dashboard's [PEOPLE] logs; stop its service only when appropriate.")
 
 

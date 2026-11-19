@@ -65,6 +65,7 @@ REAL_DEVICES: set[str] = {""}
 BLOCK_SIZE = 9000  # Includes ATV320 RFRD at logical address 8604.
 
 FX_COIL    = 1
+FX_DISCRETE = 2
 FX_HOLDING = 3
 FX_INPUT   = 4
 
@@ -188,6 +189,10 @@ class ModbusSimulator:
         with self._lock:
             return bool(self._contexts[slave].getValues(FX_COIL, offset, count=1)[0])
 
+    def set_discrete_input(self, slave: int, offset: int, value: bool):
+        with self._lock:
+            self._contexts[slave].setValues(FX_DISCRETE, offset, [bool(value)])
+
 
 def build_gui():
     cfg = load_config(get_config_path("config.yaml"))
@@ -199,6 +204,15 @@ def build_gui():
         for name, dev in cfg["devices"].items()
         if dev.get("enabled", True) and name not in REAL_DEVICES
     }
+    io = cfg.get("gpio", {})
+    if io.get("enabled") and io.get("backend") == "wellpro" and "wellpro" not in REAL_DEVICES:
+        devices["wellpro"] = {
+            "label": "WELLPRO WP8028ADAM",
+            "slave": io["slave"],
+            "discrete_inputs": io.get("inputs", {}),
+            "coils": {f"DO_{item['pin'] + 1:02d} - {name}": {"address": item["pin"]}
+                      for name, item in io.get("cip", {}).items()},
+        }
 
     root = tk.Tk()
     root.title("Simulateur Modbus RTU — Cutting-Gutting")
@@ -252,7 +266,7 @@ def build_gui():
 
     cip_sim = make_cip_simulator(cfg.get('gpio', {}))
     cip_tab = ttk.Frame(notebook, padding=10)
-    notebook.add(cip_tab, text='CP-IO22 / CIP / People')
+    notebook.add(cip_tab, text='CIP / People (local)')
     ttk.Label(cip_tab, text='Local GPIO simulation — no physical outputs or MQTT publishing').grid(
         row=0, column=0, columnspan=5, sticky='w', pady=(0, 10))
     for column, title in enumerate(('Channel / BCM GPIO', 'Enabled', 'ON (s)', 'OFF (s)', 'Output')):
@@ -373,6 +387,19 @@ def build_gui():
                         command=_toggle).grid(row=row, column=0, columnspan=3,
                                              sticky="w", padx=4, pady=(0, 4))
         row += 1
+
+        discrete_inputs = dev.get("discrete_inputs", {})
+        if discrete_inputs:
+            row = add_section_header(tab, row, "Entrées numériques (FC02)")
+            for input_name, item in discrete_inputs.items():
+                offset = item["pin"]
+                label = f"DI_{offset + 1:02d} - {input_name}"
+                var = tk.BooleanVar()
+                ttk.Checkbutton(tab, text=label, variable=var,
+                                command=lambda v=var, o=offset, s=slave:
+                                sim.set_discrete_input(s, o, v.get())).grid(
+                                    row=row, column=0, sticky="w", padx=4, pady=2)
+                row += 1
 
         # Input registers : simulateur les injecte, le maître les lit
         ir = dev.get("input_registers", {})

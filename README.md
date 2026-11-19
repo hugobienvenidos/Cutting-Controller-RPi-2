@@ -5,7 +5,7 @@
 This project runs an **industrial gateway** on a Raspberry Pi Zero 2W for the Cutting/Gutting line:
 
 - **Modbus RTU** (RS485) communicates with physical devices (gutting machines, sensors, etc.).
-- **CP-IO22 GPIO** handles CIP (cleaning in place).
+- **WELLPRO WP8028ADAM** handles CIP (cleaning in place) and people-count buttons over RS485.
 - **MQTT** is the central message bus: the RPi publishes the full state as JSON and receives commands.
 - **Ecava IntegraXor (IGX)**, hosted on the SCADA server, uses only **two tags**: `machine_state_json` for reading and `machine_command_json` for writing. All machine details travel in the JSON payload rather than individual Ecava tags.
 - A **Pygame operator dashboard** (`main.py` / `dashboard.py`) runs fullscreen without a desktop environment (kiosk mode). It displays production KPIs: fish/minute, Good/Bad/Belly, RPM, motor trips, CIP, water/electricity, weather and breaks.
@@ -220,7 +220,7 @@ Example startup logs:
 
 ```
 [DISPLAY] driver=KMSDRM resolution=1920x1080
-[GPIO] ... ONLINE via gpiozero ...
+[WELLPRO] WP8028ADAM ONLINE (Modbus 1)
 ```
 
 ```bash
@@ -465,7 +465,7 @@ The operator interface is in English, including connection status, validation me
 - Modbus registers are read back after writing.
 - Only one thread accesses RS485.
 - Waveshare CIP outputs are locked OFF.
-- CP-IO22 outputs are forced OFF at startup and shutdown.
+- The supervisor commands WELLPRO outputs OFF at startup and shutdown.
 - Input Registers are read every second.
 - Parameters are read every 10 seconds.
 
@@ -548,9 +548,9 @@ sudo systemctl status dashboard.service
 
 #### Displayed information and screenshots
 
-The English dashboard emphasizes operator KPIs: fish/minute, people present, Good, Bad and Belly ejections. Each gutting machine has a rolling productivity graph. Motor trips trigger a red banner, while RPM remains visible in the machine cards. The compact CIP area shows only the four Raspberry Pi / CP-IO22 outputs. Water and electricity appear at the bottom with icons and daily/monthly consumption.
+The English dashboard emphasizes operator KPIs: fish/minute, people present, Good, Bad and Belly ejections. Each gutting machine has a rolling productivity graph. Motor trips trigger a red banner, while RPM remains visible in the machine cards. The compact CIP area shows only the four WELLPRO CIP outputs. Water and electricity appear at the bottom with icons and daily/monthly consumption.
 
-Cutting machine feedback reserves CP-IO22 inputs BCM12 (`cutting_motors_on`) and BCM13 (`cutting_motors_trip`), disabled until wired. BCM20 is the Water Intake CIP output. Its status appears near CIP, and a cutting motor trip immediately enters the global red alarm banner. Match the pins and polarity to the actual wiring.
+Cutting machine feedback reserves WELLPRO inputs DI_05 (`cutting_motors_on`) and DI_06 (`cutting_motors_trip`), disabled until wired. DO_04 is the Water Intake CIP output. Its status appears near CIP, and a cutting motor trip enters the global red alarm banner. Match the terminals and polarity to the actual wiring.
 
 Throughput is calculated from changes in `fish_counter` over `dashboard.productivity_window_s`. To display staffing from Modbus, add `people_count` to the chosen device's `input_registers`, then configure `dashboard.people_device` and `dashboard.people_key`.
 
@@ -658,117 +658,50 @@ side's vision/gutting device. Legacy global payloads (`7`, `{"people_count": 7}`
 per-machine breakdown. No equal split of a global total is inferred.
 
 
-### CP-IO22 people-count buttons
+### WELLPRO WP8028ADAM commissioning
 
-Use momentary buttons on the CP-IO22 GPIO-labelled INPUT terminals (BCM numbering):
+The WELLPRO is the Modbus RTU I/O module on the shared RS485 bus, at address
+**1**, **9600 8N1**. The module defaults to these settings. Before connecting
+both devices to the bus, set the HSCS-380 (15 W) dehumidifier to **2** and check
+that FC03 at address 0 returns four words from slave 2. The high byte of word 1
+should report address 2. The supervisor reads the dehumidifier configuration
+over Modbus. Apply the address on the device during commissioning.
 
-| Side | Add one person (+) | Remove one person (-) |
-|---|---|---|
-| LEFT | GPIO4 | GPIO6 |
-| RIGHT | GPIO8 | GPIO9 |
+| Input | Function | Output | Function |
+|---|---|---|---|
+| DI_01 | People LEFT + | DO_01 | CIP gutting left |
+| DI_02 | People LEFT - | DO_02 | CIP cutting |
+| DI_03 | People RIGHT + | DO_03 | CIP gutting right |
+| DI_04 | People RIGHT - | DO_04 | CIP water intake |
+| DI_05 | Cutting motors ON, disabled until wired | DO_05–DO_08 | Spare, driven off |
+| DI_06 | Cutting motors TRIP, disabled until wired | | |
 
-Each side has an internal counter, starting at **zero on application restart**.
-A press stable for 100 ms changes it by one. Holding a button does not repeat;
-release it for 100 ms before pressing again. A button held at startup is ignored
-until released and pressed again. Counts never go below zero and have no fixed
-four-person limit. Opposite presses accepted in the same sample cancel.
+In `gpio.inputs` and `gpio.cip`, `pin` is the zero-based Modbus offset within
+its own input or output bank. The supervisor uses FC02 for inputs and
+FC15 (0x0F) for outputs. Wire using the module's terminal markings and
+electrical diagram. Verify input polarity and the output interface against the
+actual solenoid loads before enabling CIP. [WELLPRO WP8028ADAM manual](https://eletrodex.org/eletrodex/Loja_Tray/Datasheets/PlacasModulos/Modulos/WellPro/WP8028ADAM.pdf)
 
-Configure `people_side`, `people_delta` (+1/-1) and `debounce_s` in `gpio.inputs`.
-HIGH means pressed (`pull_up: null`, `active_low: false`); set `active_low: true`
-if the field signal is inverted. GPIO5/7/10/11/16 are spare; GPIO12/13 reserve
-cutting motor feedback. GPIO17/18/19/20 remain CIP outputs.
+The supervisor commands the outputs off before starting the CIP cycles, before
+resuming after a communication failure, and during normal shutdown. Software
+cannot guarantee de-energization if the RS485 link is lost. CIP timing and
+the sampling of buttons depend on the time needed for the other Modbus requests.
 
-The existing `rpi.people_gpio` (left/right) and `rpi.people_gpio_total` state fields
-feed the dashboards and MQTT/Ecava. GPIO counts retain priority over manual/MQTT
-counts. An unavailable button makes that side unknown (`--`); a GPIO failure
-invalidates both counts. Connect buttons through the CP-IO22 field input terminals.
-
-### Pinout de debug : CP-IO22 et Raspberry Pi
-
-PINOUT DEBUG - CP-IO22 / GPIO BCM / RPi physique
-Les valeurs pin: ci-dessous sont des numeros BCM, PAS des broches physiques.
-IN/OUT = sens fixe sur le CP-IO22. La broche RPi est une correspondance
-logique avec J8 40 broches, PAS un schema de cablage direct CP-IO22/RPi.
-Reperer physiquement la broche 1 avant toute lecture du tableau.
-
-| I/O CP-IO22 | GPIO BCM (`pin:`) | Broche physique RPi J8 | Affectation |
-|---|---:|---:|---|
-| IN | 4 | 7 | People LEFT + |
-| IN | 5 | 29 | Libre |
-| IN | 6 | 31 | People LEFT - |
-| IN | 7 | 26 | Libre / SPI0 CE1 |
-| IN | 8 | 24 | People RIGHT + / SPI0 CE0 |
-| IN | 9 | 21 | People RIGHT - / SPI0 MISO |
-| IN | 10 | 19 | Libre / SPI0 MOSI |
-| IN | 11 | 23 | Libre / SPI0 SCLK |
-| IN | 12 | 32 | Cutting motors ON - reserve, desactive |
-| IN | 13 | 33 | Cutting motors TRIP - reserve, desactive |
-| IN | 16 | 36 | Libre |
-| OUT | 17 | 11 | CIP LEFT |
-| OUT | 18 | 12 | CIP CUTTING |
-| OUT | 19 | 35 | CIP RIGHT |
-| OUT | 20 | 38 | CIP Water Intake |
-| OUT | 21 | 40 | Libre |
-| OUT | 22 | 15 | Libre |
-| OUT | 23 | 16 | Libre |
-| OUT | 24 | 18 | Libre |
-| OUT | 25 | 22 | Libre |
-| OUT | 26 | 37 | Libre |
-| OUT | 27 | 13 | Libre |
-
-```text
-        RPi : connecteur standard 40 broches (J8)
-        Signal gauche    Phys.   Phys.   Signal droite
-        3V3               1       2     5V
-        GPIO2 / SDA1      3       4     5V
-        GPIO3 / SCL1      5       6     GND
-        GPIO4             7       8     GPIO14 / TXD
-        GND               9      10     GPIO15 / RXD
-        GPIO17           11      12     GPIO18
-        GPIO27           13      14     GND
-        GPIO22           15      16     GPIO23
-        3V3              17      18     GPIO24
-        GPIO10 / MOSI    19      20     GND
-        GPIO9 / MISO     21      22     GPIO25
-        GPIO11 / SCLK    23      24     GPIO8 / CE0
-        GND              25      26     GPIO7 / CE1
-        GPIO0 / ID_SD    27      28     GPIO1 / ID_SC
-        GPIO5            29      30     GND
-        GPIO6            31      32     GPIO12
-        GPIO13           33      34     GND
-        GPIO19           35      36     GPIO16
-        GPIO26           37      38     GPIO20
-        GND              39      40     GPIO21
-```
-
-Debug : GPIO4 peut etre pris par 1-Wire ; GPIO7-11 par SPI0.
-GPIO14/15 (phys. 8/10) : UART /dev/serial0 du projet, hors I/O CP-IO22.
-GPIO0/1 (phys. 27/28) : identification HAT, a reserver.
-People : boutons momentanes, HIGH=appuye, filtre 100 ms ; active_low inverse.
-Ne pas activer les entrees Cutting 12/13 avant verification du cablage.
-3V3 : phys. 1/17 ; 5V : phys. 2/4 ; GND : phys. 6/9/14/20/25/30/34/39.
-Les GPIO RPi sont en logique 3,3 V : jamais de 12/24 V sur J8.
-Le COM des entrees terrain CP-IO22 n'est pas a assimiler au GND de J8.
-Comfile destine le CP-IO22 au ComfilePi : verifier le modele/interface reel.
-Sources officielles :
-https://www.comfilewiki.co.kr/ko/doku.php?id=comfilepi%3Acpio%3Acp-io22%3Aindex
-https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#gpio
-
-Pour le diagnostic, suivre la chaine **bouton → entree CP-IO22 → GPIO BCM →
-cle `people_left_plus/minus` / `people_right_plus/minus` dans `rpi.gpio` → `rpi.people_gpio`
-→ compteur affiche**. Un signal instable ou une entree indisponible peut
-laisser le compteur a `--`. La commande `pinout` (si installee) affiche le
-connecteur du Raspberry Pi ; elle ne prouve pas le cablage du CP-IO22.
-
+Each side's people counter starts at zero when the supervisor starts. Hold a
+button until the press is registered, then release it. The minimum stable input
+time is 100 ms. Holding the button produces one count. A button held at startup
+or reconnection is ignored until released and pressed again. The dashboards and
+MQTT/Ecava use `rpi.people_gpio` and `rpi.people_gpio_total`. If the module goes
+offline, both counts display as unknown until valid samples are available.
 
 ### CIP durations: seconds in configuration and operator screens
 
 Ecava ON/OFF fields and all Pygame dashboards show **seconds (s)**.
-The CP-IO22 configuration uses `on_s` and `off_s`, for example:
+The WELLPRO configuration uses `on_s` and `off_s`, for example:
 
 ```yaml
 cip:
-  gutting_left: {pin: 17, active_high: true, enable: true, on_s: 2, off_s: 10}
+  gutting_left: {pin: 0, active_high: true, enable: true, on_s: 2, off_s: 10}
 ```
 
 Default durations: ON 2 s = 2000 ms; OFF 10 s = 10000 ms. Accepted range: 0.1–60 seconds,
@@ -891,30 +824,28 @@ the device, alongside `holding_registers`, not inside it.
 
 ### Water Intake CIP
 
-Water Intake (water admission) uses CP-IO22 **BCM GPIO20**, physical header pin 38. Like the other CIP channels, it defaults to enabled, 2 s ON / 10 s OFF. Configure `gpio.cip.water_intake` in `config.yaml`. All dashboard variants and both Ecava pages expose the fourth channel.
+Water Intake (water admission) uses WELLPRO **DO_04**. Like the other CIP channels, it defaults to enabled, 2 s ON / 10 s OFF. Configure `gpio.cip.water_intake` in `config.yaml`. All dashboard variants and both Ecava pages expose the fourth channel.
 
 State: `rpi.cip.water_intake` in the retained SCADA state JSON. Command on `factory/cutting-gutting/scada/command`: `{ "target": "cip", "device": "water_intake", "parameters": { "enable": 1, "on_ms": 2000, "off_ms": 10000 } }`. Direct commands also use `factory/cutting-gutting/cip/water_intake/set`. Ecava operator values are seconds; MQTT uses milliseconds.
 
-The simulator CP-IO22 tab runs local CIP cycles, including Water Intake, without physical GPIO or an additional Modbus slave. These local cycles do not control or publish to the real Raspberry Pi.
+In the Python simulator, the WELLPRO tab emulates Modbus address 1. Toggle the DI values and observe the DO values written by the supervisor. The separate CIP / People (local) tab runs standalone cycles without serial traffic.
 
 ### Diagnose people-count buttons
 
-The current mapping is GPIO4 = LEFT +, GPIO6 = LEFT -, GPIO8 = RIGHT +,
-GPIO9 = RIGHT - (BCM numbering). GPIO5 is unused. Restart the supervisor after
-updating its configuration. Startup logs show the absolute configuration path
-and each successfully opened button's GPIO, side, and delta. Accepted presses
-log the GPIO and updated left/right counters. Use `journalctl -u machine-supervisor.service -f`
-(or the installed service name) while pressing one button at a time. If GPIO9
-is logged as RIGHT - but the left count changes on screen, compare the published
-`rpi.people_gpio` with the display. If another GPIO is logged, check the wiring
-and the configuration path shown at startup.
+With the supervisor running, use `journalctl -u machine-supervisor.service -f`
+and check that each button logs the expected `[PEOPLE]` name, side and delta.
+For raw input changes, stop the supervisor and run
+`python diagnose_people_gpio.py --config config.yaml --duration 30` from the
+project directory with its virtual environment active. On the WELLPRO this
+monitor only sends FC02 reads on the configured RS485 port. Use the terminal
+mapping above to compare the input, application log and displayed counter.
 
 
 ## HSCS-380 dehumidifier (15 W)
 
-`devices.dehumidifier` is enabled at slave 1 on the shared 9600 8N1 bus.
+`devices.dehumidifier` is configured at slave 2 on the shared 9600 8N1 bus.
 The Windows commissioning port COM14 is not used on the RPi: polling uses
-`machine.modbus_port` (currently `/dev/serial0`). Ensure slave 1 is unique.
+`machine.modbus_port` (currently `/dev/serial0`). Set the physical dehumidifier to address 2 before connecting the WELLPRO at address 1.
 Read-only FC03 polling reads exactly four words at address 0 every cycle:
 
 - 0: high byte = start humidity H1, low byte = stop humidity H2 (82/70 confirmed).

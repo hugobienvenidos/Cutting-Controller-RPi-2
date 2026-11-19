@@ -31,6 +31,23 @@ def load_config(path: str) -> dict:
         return base
 
     cfg["devices"] = {name: resolve(name) for name in devices}
+    io = cfg.get("gpio", {})
+    if io.get("backend", "gpio") not in ("gpio", "wellpro"):
+        raise ValueError("gpio.backend: utiliser gpio ou wellpro")
+    if io.get("enabled") is True and io.get("backend") == "wellpro":
+        slave = io.get("slave")
+        if type(slave) is not int or not 1 <= slave <= 247:
+            raise ValueError("gpio.slave: adresse Modbus entière 1–247 requise")
+        for name, device in cfg["devices"].items():
+            if device.get("enabled", True) and str(device.get("slave")) == str(slave):
+                raise ValueError(f"gpio.slave: adresse Modbus {slave} déjà utilisée par {name}")
+        for section in ("inputs", "cip"):
+            used = set()
+            for name, item in io.get(section, {}).items():
+                pin = item.get("pin")
+                if type(pin) is not int or not 0 <= pin <= 7 or pin in used:
+                    raise ValueError(f"gpio.{section}.{name}.pin: offset WELLPRO unique de 0 à 7 requis")
+                used.add(pin)
     for name, device in cfg["devices"].items():
         for section in ("input_registers", "telemetry_holding_registers", "holding_registers", "coils"):
             registers = device.get(section, {})
